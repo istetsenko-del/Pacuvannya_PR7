@@ -33,20 +33,23 @@
    v.hiddenSince=null;
   }else if(document.visibilityState==='hidden'&&v.hiddenSince===null){v.hiddenSince=now;v.hiddenCount++;}
  }
- function visibilityHTML(){
-  const v=visibilitySummary();
-  if(!v)return '<p>Дані про видимість сторінки відсутні.</p>';
-  const sec=Math.floor(v.hiddenMs/1000);
-  return `<h2>Видимість сторінки</h2><p>Кількість виходів із вкладки з роботою: ${v.hiddenCount} раз(ів). Приблизний час: ${Math.floor(sec/60)} хв ${sec%60} с.</p><p class="meta">Лічильник фіксує, коли сторінка стає невидимою. Він не розрізняє перемикання вкладки, згортання вікна або блокування екрана. Показник не впливає на оцінку.</p>`;
+ let stepStarted=null;
+ function collectStepTime(nextVisible=document.visibilityState==='visible'){
+  const now=performance.now();
+  if(stepStarted!==null&&!state.finalized){
+   const times=state.stepTimeMs??=Array(course.steps.length).fill(0);
+   times[state.current]+=Math.max(0,Math.round(now-stepStarted));
+  }
+  stepStarted=nextVisible&&!state.finalized?now:null;
  }
- function save(){trackVisibility();state.updated=new Date().toISOString();try{localStorage.setItem(key,JSON.stringify(state));storageOK=true;}catch{storageOK=false;} $('save-status').textContent=storageOK?'Збережено на цьому пристрої':'Автозбереження недоступне. Не закривайте вкладку; завантажте звіт.';}
+ function save(visible){collectStepTime(visible);trackVisibility();state.updated=new Date().toISOString();try{localStorage.setItem(key,JSON.stringify(state));storageOK=true;}catch{storageOK=false;} $('save-status').textContent=storageOK?'Збережено на цьому пристрої':'Автозбереження недоступне. Не закривайте вкладку до здавання.';}
  function unlocked(){const i=state.steps.findIndex(x=>!x.passed);return i<0?9:i;}
  function count(){return state.steps.filter(x=>x.passed).length;}
  function numberValue(a){const s=String(a).trim().replace(/\s/g,'').replace(',','.');return /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)?Number(s):NaN;}
  function correct(q,a){return q.type==='number'?Number.isFinite(numberValue(a))&&Math.abs(numberValue(a)-q.answer)<=q.tolerance+1e-9:Number(a)===q.answer&&a!=='';}
  function nav(){
   const done=count();$('progress').value=done;$('progress-label').textContent=`${done} із 10 кроків`;$('progress-percent').textContent=`${done*10} %`;
-  $('step-nav').innerHTML=course.steps.map((x,i)=>`<button type="button" data-step="${i}" class="nav-step ${state.steps[i].passed?'done':''} ${!summary&&state.current===i?'current':''}" ${i>unlocked()||(state.finalized&&!state.submitted)?'disabled':''} ${!summary&&state.current===i?'aria-current="step"':''}><span class="index">${state.steps[i].passed?'✓':String(i+1).padStart(2,'0')}</span><span>${esc(x.title)}</span></button>`).join('');
+  $('step-nav').innerHTML=course.steps.map((x,i)=>`<button type="button" data-step="${i}" class="nav-step ${state.steps[i].passed?'done':''} ${!summary&&state.current===i?'current':''}" ${i>unlocked()||state.finalized?'disabled':''} ${!summary&&state.current===i?'aria-current="step"':''}><span class="index">${state.steps[i].passed?'✓':String(i+1).padStart(2,'0')}</span><span>${esc(x.title)}</span></button>`).join('');
   $('step-nav').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>go(Number(b.dataset.step))));
   $('summary-button').disabled=done!==10;
  }
@@ -84,7 +87,7 @@
   if(missing>=0){message(`Дайте коректну відповідь на запитання ${missing+1}. У числовому полі потрібне лише число.`);$('question-'+missing).querySelector('input').focus();return;}
   const score=step.questions.reduce((a,q,i)=>a+Number(correct(q,s.answers[i])),0);
   s.checks++;if(s.first===null)s.first=score;s.last=score;s.passed=score===5;
-  if(n===9&&s.passed&&count()===10){trackVisibility(true);state.finalized=true;save();freezeIdentity();renderSummary(true);return;}
+  if(n===9&&s.passed&&count()===10){collectStepTime(false);trackVisibility(true);state.finalized=true;save();freezeIdentity();renderSummary(true);return;}
   save();showResults(true);nav();
   $('check-status').scrollIntoView({block:'center',behavior:'auto'});
  }
@@ -96,32 +99,31 @@
   status.textContent=s.passed?`Крок завершено: 5 із 5. Перша перевірка: ${s.first}/5. Перевірок: ${s.checks}. Запис додано до звіту.`:`Остання перевірка: ${s.last}/5. Прочитайте пояснення й виправте відповіді. Для переходу потрібно 5 із 5 та запис власного рішення. Перша перевірка: ${s.first}/5.`;
   $('next-button').disabled=!s.passed;
  }
- function go(n){if(state.finalized&&!state.submitted)return;if(n>unlocked())return;state.current=n;save();renderStep();const heading=document.querySelector('.step-title');heading.focus({preventScroll:true});heading.scrollIntoView({block:'start',behavior:'auto'});}
+ function go(n){if(state.finalized||n>unlocked())return;collectStepTime(false);state.current=n;save();renderStep();const heading=document.querySelector('.step-title');heading.focus({preventScroll:true});heading.scrollIntoView({block:'start',behavior:'auto'});}
  function renderSummary(autoSend=false){
   if(count()!==10)return;summary=true;$('step-content').hidden=true;$('summary-content').hidden=false;
   if(state.finalized&&!state.submitted){
    $('summary-content').innerHTML='<div class="summary-hero"><h2>Роботу завершено.</h2><p>Відповіді зафіксовано. Автоматично зберігаємо звіт викладачеві. Результат з’явиться після підтвердження збереження.</p></div><div class="actions"></div>';
    nav();$('summary-content').scrollIntoView({block:'start'});document.dispatchEvent(new CustomEvent('pr:summary',{detail:{autoSend:autoSend===true}}));return;
   }
-  const initial=state.steps.reduce((a,s)=>a+(s.first||0),0),checks=state.steps.reduce((a,s)=>a+s.checks,0);
-  $('summary-content').innerHTML=`<div class="summary-hero"><p class="section-kicker" style="color:#d4e8ba">ПРОЄКТ ЗАВЕРШЕНО</p><h2>Карту приймання підготовлено.</h2><p>Роботу збережено викладачеві. Відповіді зафіксовано; перегляд і завантаження власного звіту залишаються доступними.</p></div><div class="stats"><div class="stat"><b>${initial}/50</b><span>Правильних відповідей під час перших перевірок</span></div><div class="stat"><b>50/50</b><span>Підсумкове опрацювання після виправлень</span></div><div class="stat"><b>${checks}</b><span>Перевірок за весь прохід</span></div></div><p class="summary-note">Це навчальний тренажер із повторними спробами. Перша перевірка й підсумкове опрацювання — різні показники. Якість плану виправлень та пояснень оцінює викладач; автоматичну оцінку за 12-бальною шкалою сайт не виставляє.</p><ul class="summary-list">${course.steps.map((x,i)=>`<li><span>${String(i+1).padStart(2,'0')} · ${esc(x.title)}<br><small>Перша перевірка ${state.steps[i].first}/5 · перевірок ${state.steps[i].checks}</small></span><button type="button" data-review="${i}">Переглянути</button></li>`).join('')}</ul><div class="actions"><button type="button" class="button" id="download-final">Завантажити звіт HTML ↓</button><button type="button" class="button secondary" id="print-final">Друк / PDF</button></div><p class="hint">Звіт відкривається у браузері та містить усі 10 ваших записів. Перед здаванням перевірте ПІБ і групу. Для PDF використайте друк і виберіть «Зберегти як PDF».</p>`;
-  $('summary-content').querySelectorAll('[data-review]').forEach(b=>b.addEventListener('click',()=>go(Number(b.dataset.review))));
-  $('download-final').addEventListener('click',downloadReport);$('print-final').addEventListener('click',printReport);nav();$('summary-content').scrollIntoView({block:'start'}); document.dispatchEvent(new CustomEvent('pr:summary',{detail:{autoSend:autoSend===true}}));
+  const initial=state.steps.reduce((a,s)=>a+(s.first||0),0);
+  $('summary-content').innerHTML=`<div class="summary-hero"><h2>Роботу здано</h2><p>Загальний результат перших перевірок — <strong>${initial}/50</strong>. Після виправлень — 50/50.</p></div>`;
+  nav();$('summary-content').scrollIntoView({block:'start'});
  }
- function identityReady(){if(!$('student-name').value.trim()||!$('student-group').value.trim()){$('notice').textContent='Для здавання або завантаження звіту заповніть ПІБ і групу.';(!$('student-name').value.trim()?$('student-name'):$('student-group')).focus();return false;}$('notice').textContent='';return true;}
- function reportHTML(){const initial=state.steps.reduce((a,s)=>a+(s.first||0),0);return `<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ПР7 — ${esc(state.name)}</title><style>body{font:16px/1.7 Arial,sans-serif;max-width:900px;margin:40px auto;padding:0 24px;color:#183a34}h1{font-size:28px}h2{margin-top:36px;font-size:22px;border-bottom:1px solid #ccd6c9;padding-bottom:10px}h3{font-size:17px}.notes{white-space:pre-wrap;background:#f4f6ef;padding:20px;border:1px solid #dce3d6;overflow-wrap:anywhere}li{margin:20px 0}.meta{color:#526459;font-size:14px}.ok{color:#286442}button{padding:12px;background:#194c40;color:white;border:0;border-radius:4px}@media print{button{display:none}body{margin:0;max-width:none;font-size:11pt}h2{break-after:avoid}.notes{background:none}li{break-inside:avoid}}</style></head><body><h1>Практична робота № 7<br>${esc(course.title)}</h1><p><b>Студент:</b> ${esc(state.name)}<br><b>Група:</b> ${esc(state.group)}</p><p class="meta">Сформовано: ${esc(new Date().toLocaleString('uk-UA'))}. Версія завдання: ${esc(course.version)}.</p><p>Завершено: ${count()}/10 кроків. Перші перевірки: ${initial}/50. Підсумкове опрацювання: 50/50 після виправлень.</p><p class="meta">Це звіт навчального тренажера, що формується на пристрої студента. Повторні спроби дозволені, відповіді доступні в поясненнях. Зміст рішень та оцінку визначає викладач.</p>${visibilityHTML()}${course.steps.map((step,n)=>{const s=state.steps[n];return `<section><h2>${n+1}. ${esc(step.title)}</h2><p class="meta">Перша перевірка: ${s.first}/5. Остання: ${s.last}/5. Перевірок: ${s.checks}.</p><h3>Завдання</h3><p>${esc(step.task)}</p><h3>Рішення студента</h3><div class="notes">${esc(s.notes)}</div><h3>Тестові відповіді</h3><ol>${step.questions.map((q,i)=>`<li><p>${esc(q.text)}</p><b>Відповідь:</b> ${esc(q.type==='choice'?q.options[Number(s.answers[i])]:s.answers[i]+' '+q.unit)}<br><span class="ok">${correct(q,s.answers[i])?'Правильно':'Потрібна перевірка'}</span><br>${esc(q.explain)}</li>`).join('')}</ol></section>`;}).join('')}<p class="meta">Усі ціни, допуски та розрахункові моделі — навчальні. Цей звіт не замінює погодженої виробничої документації.</p></body></html>`;}
- function downloadReport(){if(!identityReady())return;const blob=new Blob([reportHTML()],{type:'text/html;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='ПР7_'+state.name.replace(/[^\p{L}\p{N}_-]/gu,'_').slice(0,80)+'.html';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}
- function printReport(){if(!identityReady())return;const win=window.open('','_blank');if(!win){$('notice').textContent='Браузер заблокував вкладку друку. Завантажте HTML-звіт, відкрийте його та скористайтеся друком.';return;}let printed=false;const once=()=>{if(!printed&&!win.closed){printed=true;win.print();}};win.opener=null;win.addEventListener('load',once,{once:true});win.document.write(reportHTML());win.document.close();setTimeout(()=>{if(win.document.readyState==='complete')once();},500);}
+ function identityReady(){if(!$('student-name').value.trim()||!$('student-group').value.trim()){$('notice').textContent='Для здавання роботи заповніть ПІБ і групу.';(!$('student-name').value.trim()?$('student-name'):$('student-group')).focus();return false;}$('notice').textContent='';return true;}
  $('student-name').value=state.name;$('student-group').value=state.group;
  $('student-name').addEventListener('input',e=>{if(state.finalized)return;state.name=e.target.value;save();});$('student-group').addEventListener('input',e=>{if(state.finalized)return;state.group=e.target.value;save();});
  $('summary-button').addEventListener('click',()=>renderSummary(false));
 
- window.PR_REPORT={html:reportHTML,identityReady,ready:()=>count()===10,snapshot:()=>({version:course.version,name:state.name,group:state.group,steps:state.steps,...(state.visibility?{visibility:visibilitySummary()}: {})})};
+ window.PR_REPORT={identityReady,ready:()=>count()===10,snapshot:()=>({version:course.version,name:state.name,group:state.group,steps:state.steps,...(state.stepTimeMs?{stepTimeMs:state.stepTimeMs}:{}),...(state.visibility?{visibility:visibilitySummary()}: {})})};
  function freezeIdentity(){$('student-name').disabled=!!state.finalized;$('student-group').disabled=!!state.finalized;}
  document.addEventListener('pr:saved',()=>{if(!state.finalized)return;state.submitted=true;save();freezeIdentity();renderSummary(false);});
  if(count()===10&&state.name.trim()&&state.group.trim()){state.finalized=true;save();}
  freezeIdentity();
- if(!state.finalized){save();document.addEventListener('visibilitychange',()=>{if(!state.finalized)save();});}
+ if(!state.finalized){save();document.addEventListener('visibilitychange',()=>{if(!state.finalized)save();});
+  window.addEventListener('pagehide',()=>{if(!state.finalized)save(false);});
+  window.addEventListener('pageshow',()=>{if(!state.finalized)save();});
+  setInterval(()=>{if(!state.finalized&&document.visibilityState==='visible')save();},10000);}
  state.current=Math.min(state.current,unlocked());
  if(state.finalized)document.addEventListener('DOMContentLoaded',()=>renderSummary(!state.submitted),{once:true});else renderStep();
  if(!storageOK)$('save-status').textContent='Автозбереження недоступне. Не закривайте вкладку до здавання.';

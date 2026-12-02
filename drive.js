@@ -46,10 +46,10 @@
    if(result&&result.status==='saved'){
     item.saved=true;item.time=new Date().toISOString();keep(item);
     queueMicrotask(()=>document.dispatchEvent(new CustomEvent('pr:saved')));
-    status('Роботу здано: створення файла на Google Диску підтверджено. Номер здавання: '+item.requestId+'. Власну копію звіту можна завантажити нижче.','success');
+    status('Роботу здано: створення файла на Google Диску підтверджено. Номер здавання: '+item.requestId+'.','success');
    }else if(result&&result.status==='error')status(errorText(result.code),'error');
-   else status('Підтвердження поки не отримано. Файл міг зберегтися. Натисніть кнопку повторно: для цього вмісту використовується той самий номер здавання. Також можна завантажити HTML-звіт.','error');
-  }catch{status('Не вдалося підтвердити збереження. Перевірте інтернет або завантажте звіт для викладача.','error');}
+   else status('Підтвердження поки не отримано. Файл міг зберегтися. Натисніть кнопку повторно: для цього вмісту використовується той самий номер здавання.','error');
+  }catch{status('Не вдалося підтвердити збереження. Перевірте з’єднання та повторіть збереження.','error');}
   finally{button(false);}
  }
  document.addEventListener('pr:summary',e=>{
@@ -58,9 +58,9 @@
   const p=document.createElement('p');p.textContent='Звіт зберігається у папці викладача. Інші студенти не отримують доступу до ваших відповідей.';panel.append(p);
   const feedback=document.createElement('p');feedback.id='drive-status';feedback.className='email-status';feedback.setAttribute('role','status');feedback.setAttribute('aria-live','polite');panel.append(feedback);
   const btn=document.createElement('button');btn.type='button';btn.id='save-drive';btn.className='button';btn.textContent='Повторити збереження';btn.hidden=true;btn.disabled=!endpoint()||busy;btn.addEventListener('click',submit);panel.append(btn);
-  const note=document.createElement('p');note.className='hint';note.textContent='Під час здавання передаються ПІБ, група, 10 ваших записів і тестові відповіді. Прогрес до здавання зберігається лише у вашому браузері.';panel.append(note);
+  const note=document.createElement('p');note.className='hint';note.textContent='Під час здавання передаються ПІБ, група, 10 ваших записів, тестові відповіді та час роботи. Прогрес до здавання зберігається лише у вашому браузері.';panel.append(note);
   summary.insertBefore(panel,summary.querySelector('.actions'));
-  if(!endpoint()){status('Приймач ще не підключений викладачем. Завантажте звіт кнопкою нижче та передайте його викладачеві.');return;}
+  if(!endpoint()){status('Приймач ще не підключений викладачем. Повідомте викладача.');return;}
   if(busy){status('Збереження вже триває. Дочекайтеся підтвердження.');return;}
   if(e.detail.autoSend){submit();return;}
   const last=record();status(last&&last.saved?'Збереження останньої надісланої версії було підтверджено '+new Date(last.time).toLocaleString('uk-UA')+'. Відповіді зафіксовано.':'Очікуємо автоматичного збереження зафіксованої роботи.');
